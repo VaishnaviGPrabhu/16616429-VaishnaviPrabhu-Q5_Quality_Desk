@@ -313,3 +313,140 @@ Instructions:
 7. At the end, report the approximate page count and summarize what was shortened or moved.
 
 Do not start building the application yet.
+
+PROMPT 6
+Create the initial `README.md` and `DECISIONS.md` for the Quality Inspection & Scrap Containment Desk project.
+
+Read the existing `DESIGN.md` and `ASSUMPTIONS.md` carefully. Use them as the source of truth.
+
+### README.md
+Include:
+1. Project name and short explanation of what the application does.
+2. Main features.
+3. Technology stack.
+4. Project structure (only files that actually exist).
+5. Prerequisites.
+6. Exact Windows PowerShell setup and run instructions for the FastAPI application on port 8080.
+7. How to log in using the three assessment-provided demo PINs.
+8. How to configure the Dispatch Scanner API key without exposing secrets.
+9. How to run tests.
+10. Current limitations and deferred features.
+
+Important:
+- The application has not been built yet. Clearly label setup/run instructions as planned or pending implementation.
+- Do not claim that any feature, endpoint, test, or command already works.
+- Do not invent dependencies, file names, or functionality.
+
+### DECISIONS.md
+Create a concise decision log with these sections:
+
+1. **What works:** Leave this section as `Not implemented yet — documentation phase only.`
+2. **What partly works:** Leave this section as `Not implemented yet — documentation phase only.`
+3. **What I did not do:** Explain that application implementation has not started yet.
+4. **Architecture and business-rule decisions:** Record the important decisions from DESIGN.md and ASSUMPTIONS.md, including the stack, SQLite, exact-decimal classification, quantity conservation, rework limit, quarantine, packed-good exception, containment-sort approval, audited voids and fail-closed dispatch.
+5. **Alternatives considered and why:** Include only alternatives actually documented or clearly supported by the existing decisions. Do not invent project history.
+6. **Where the AI was wrong and how I caught it:** Add a factual section explaining that documentation reviews identified and corrected conflicts involving void permissions, final-inspection quarantine, terminal SCRAP after two rework cycles, packed-good sub-lots, and containment-sort approval. Do not claim application bugs were found.
+7. **Revisit if:** List important assumptions requiring stakeholder confirmation.
+
+Rules:
+- Modify only `README.md` and `DECISIONS.md`.
+- Do not modify `DESIGN.md`, `ASSUMPTIONS.md`, `PROMPTS.md`, or `APPROACH.md`.
+- Do not create application code.
+- At the end, summarize the changes.
+
+PROMPT 7
+We are now starting implementation of the Quality Inspection & Scrap Containment Desk.
+
+Read these files completely before doing anything:
+- DESIGN.md
+- ASSUMPTIONS.md
+- README.md
+- DECISIONS.md
+
+Treat DESIGN.md and ASSUMPTIONS.md as the source of truth.
+
+IMPORTANT RULES:
+1. Build the actual working application, not more documentation.
+2. Use Python, FastAPI, SQLite, HTML, CSS, and vanilla JavaScript.
+3. The application must run locally on port 8080.
+4. Follow all documented roles, permissions, part specifications, quantity-conservation rules, rework limits, quarantine rules, containment-sort approval requirements, and dispatch restrictions.
+5. Use exact decimal arithmetic for measurements.
+6. Never invent missing business rules. Follow the documented assumptions.
+7. Never expose or commit API keys or secrets.
+8. Do not modify APPROACH.md.
+9. Keep the implementation understandable and organized.
+10. Update README.md as functionality becomes implemented.
+11. Record every raw prompt and any failed attempts in PROMPTS.md.
+12. Make small Git commits regularly, but never commit or push without my permission.
+
+FIRST TASK:
+Inspect the existing repository and create the initial application foundation:
+- Python project structure
+- Dependency manifest
+- FastAPI application entry point
+- SQLite database initialization
+- Database schema for the documented entities
+- Basic health-check endpoint
+- Basic application startup instructions
+
+Do not attempt to implement every feature in one step.
+
+After completing this foundation:
+- Explain every file created.
+- Give me the exact PowerShell commands to install dependencies and run the application.
+- Tell me how to verify that it works.
+- List anything incomplete or requiring my attention.
+
+Do not start the next implementation phase until I verify this foundation.
+
+FAILED ATTEMPTS / NOTES
+- Foundation verification: an initial one-line SQLite inspection command failed due to PowerShell/Python quoting (`SyntaxError`); reran with corrected quoting and verified WAL mode, tables, seeded users, and part specs. No application failure.
+- Foundation self-review: the initial `inspection_readings` terminal-scrap CHECK required `is_valid = 1`, which would have prevented safely voiding a terminal-scrap reading while retaining the original row. The check was relaxed to allow the original terminal-scrap reading to remain when `is_valid` becomes 0.
+- No Git commit or push was performed because permission has not been granted.
+
+
+
+PROMPT6
+We are now starting implementation of the Quality Inspection & Scrap Containment Desk.
+
+Read these files completely before doing anything:
+- DESIGN.md
+- ASSUMPTIONS.md
+- README.md
+- DECISIONS.md
+
+Treat DESIGN.md and ASSUMPTIONS.md as the source of truth.
+
+IMPORTANT RULES:
+1. Build the actual working application, not more documentation.
+2. Use Python, FastAPI, SQLite, HTML, CSS, and vanilla JavaScript.
+3. The application must run locally on port 8080.
+4. Follow all documented roles, permissions, part specifications, quantity-conservation rules, rework limits, quarantine rules, containment-sort approval requirements, and dispatch restrictions.
+5. Use exact decimal arithmetic for measurements.
+6. Never invent missing business rules. Follow the documented assumptions.
+7. Never expose or commit API keys or secrets.
+8. Do not modify APPROACH.md.
+9. Keep the implementation understandable and organized.
+10. Update README.md as functionality becomes implemented.
+11. Record every raw prompt and any failed attempts in PROMPTS.md.
+12. Make small Git commits regularly, but never commit or push without my permission.
+
+FIRST TASK:
+Inspect the existing repository and create the initial application foundation:
+- Python project structure
+- Dependency manifest
+- FastAPI application entry point
+- SQLite database initialization
+- Database schema for the documented entities
+- Basic health-check endpoint
+- Basic application startup instructions
+
+Do not attempt to implement every feature in one step.
+
+After completing this foundation:
+- Explain every file created.
+- Give me the exact PowerShell commands to install dependencies and run the application.
+- Tell me how to verify that it works.
+- List anything incomplete or requiring my attention.
+
+Do not start the next implementation phase until I verify this foundation.

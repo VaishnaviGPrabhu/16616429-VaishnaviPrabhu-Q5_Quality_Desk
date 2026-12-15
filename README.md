@@ -1,76 +1,83 @@
 # Quality Inspection & Scrap Containment Desk
 
-> **Status: documentation phase only.** No application code, database, frontend, API endpoints, dependency manifest, or tests exist yet. Everything below describes the planned application; setup, run, login, API-key, and test instructions are **not currently executable** end to end.
+> **Status: initial application foundation implemented.** The FastAPI app starts on port 8080, initializes the SQLite schema and seed data, and exposes `GET /health`. All business workflows (authentication, lots, inspections, voids, containment sorts, dispatch gate, and UI) are still planned and not yet implemented.
 
 ## What the Application Will Do
 
 A local quality-desk application for inspecting manufactured lots against part-specific specifications, recording PASS/REWORK/SCRAP/review outcomes, splitting and tracking lots through rework cycles, enforcing quarantine and containment-sort approval, preserving audited voids, and providing a read-only, fail-closed dispatch check for a scanner.
 
-## Main Features (Planned)
+## Main Features
 
-- Exact-decimal classification for PN-20417, PN-20533, and PN-20901, including review-required handling for suspicious/implausible or unspecified values.
-- Lot intake, inspection readings, final-inspection results, parent/child lot genealogy, rework child lots (cycles 1 and 2 only), and mandatory terminal SCRAP after cycle 2.
-- Six-bucket quantity tracking with enforced conservation across inspections, splits, packing, release recording, voids, and scrap.
-- Automatic quarantine on two consecutive valid SCRAP readings or explicit final-inspection failure, with affected-only propagation to descendants.
-- Preserved eligibility for previously verified and packed `GOOD_PACKED` sub-lots even when their parent/root is quarantined.
-- 100% containment-sort workflow with Quality Head (Vikram) approval recorded with actor, timestamp, and mandatory reason before quarantine clears.
+### Implemented foundation
+- Python/FastAPI entry point (`app.main:app`) with lifespan-managed SQLite initialization.
+- SQLite database creation at `data/quality_desk.db` (override with `QUALITY_DESK_DB`) with WAL mode, foreign keys, busy timeout, and `CHECK` constraints including the six-bucket conservation equation.
+- Documented schema tables: `users`, `api_clients`, `part_specs`, `lots`, `inspection_readings`, `reading_voids`, `final_inspections`, `lot_events`, `containment_sorts`.
+- Idempotent seed data: three demo users (Deepa, Sanjay, Vikram) with PBKDF2-hashed PINs, and exact part specifications for PN-20417, PN-20533, and PN-20901.
+- Basic health endpoint: `GET /health` returns HTTP 200 JSON when SQLite is reachable and fails closed with HTTP 503 if it is not.
+- Dependency manifest in `requirements.txt` and database files ignored by `.gitignore`.
+
+### Planned business features (not implemented yet)
+- Exact-decimal classification and review-required handling for suspicious/implausible or unspecified values.
+- Lot intake, inspection readings, final-inspection results, parent/child genealogy, rework child lots (cycles 1 and 2 only), and mandatory terminal SCRAP after cycle 2.
+- Six-bucket quantity conservation enforcement across inspections, splits, packing, release recording, voids, and scrap.
+- Automatic quarantine on two consecutive valid SCRAP readings or final-inspection failure, with affected-only propagation.
+- Preserved eligibility for previously verified and packed `GOOD_PACKED` sub-lots.
+- 100% containment-sort workflow with Quality Head approval and audit trail.
 - Audited voiding with preserved original readings, mandatory reasons, and safe-reversal restrictions.
-- Read-only Dispatch Scanner gate: `GET /dispatch/check/{lot_id}`, API-key authenticated, fail-closed, no inventory or lot mutation.
-- Role-based demo PIN login for Deepa, Sanjay, and Vikram; append-only audit trail in `lot_events`.
-- Core desk UI: lots, inspections, final inspection, reading history, review/void, split/rework/pack, containment-sort approval, holds/quarantine, genealogy, and release recording.
-
-All of the above are planned; none is implemented yet.
+- Demo PIN login/sessions, Dispatch Scanner API-key auth and `GET /dispatch/check/{lot_id}`, and the HTML/CSS/vanilla JS desk UI.
 
 ## Technology Stack
 
-- Python
-- FastAPI
-- SQLite (local database; planned WAL mode, foreign keys, and `BEGIN IMMEDIATE` writes)
-- HTML, CSS, and vanilla JavaScript (no frontend framework planned)
+- Python 3.11+ (verified locally with Python 3.11.3)
+- FastAPI `0.168.1` and Uvicorn `0.57.0` (declared in `requirements.txt`)
+- SQLite (Python standard library `sqlite3`; local database; no external database server)
+- HTML, CSS, and vanilla JavaScript (frontend not yet created)
 - Local application on port `8080`; no external services
 
-No application dependencies have been declared yet.
-
 ## Project Structure (Current)
-
-Only documentation/configuration files currently exist; there is no application source, database file, frontend, or test suite.
 
 ```text
 Quality-Desk/
 ├── .env.example        # Empty placeholder for local environment variables
-├── .gitignore          # Ignores .env, .env.* (except .env.example), Python caches, virtualenvs, node_modules
+├── .gitignore          # Ignores .env, caches, virtualenvs, data/, and SQLite database files
 ├── APPROACH.md         # Existing assessment working file (no application code)
 ├── ASSUMPTIONS.md      # Detailed assumptions, edge cases, and unresolved questions
-├── DECISIONS.md        # Decision log for this documentation phase
+├── DECISIONS.md        # Decision log
 ├── DESIGN.md           # Concise architecture and business-rule design
-├── PROMPTS.md          # Existing assessment prompt/notes file (no application code)
-└── README.md           # This file
+├── PROMPTS.md          # Assessment prompt and attempt log
+├── README.md           # This file
+├── requirements.txt    # Pinned FastAPI/Uvicorn dependencies
+├── app/
+│   ├── __init__.py     # Application package marker
+│   ├── config.py       # Project root, port 8080, and SQLite path configuration
+│   ├── db.py           # Connection pragmas, schema initialization, reference seeding
+│   ├── main.py         # FastAPI entry point and GET /health endpoint
+│   ├── schema.sql      # Documented SQLite entities, constraints, and indexes
+│   └── security.py     # PBKDF2 PIN hashing/verification helpers
+└── data/
+    └── quality_desk.db # Generated locally on first startup; ignored by Git
 ```
+
+No business endpoints, HTML/CSS/JS frontend, or automated test suite exists yet.
 
 ## Prerequisites
 
-- Windows with PowerShell (for the commands below)
-- Python 3 with the `py` launcher (or `python` on `PATH`) and `pip`
-- A modern web browser for the planned UI at `http://localhost:8080`
-- No Node.js build step is planned (vanilla HTML/CSS/JS frontend)
-- No external database server is planned (SQLite is local)
+- Windows with PowerShell
+- Python 3.11+ with `pip` and the `venv` module (local verification used Python 3.11.3)
+- A modern web browser if you want to open API docs in a browser
+- No Node.js build step and no external database server
 
-The required Python package manifest and FastAPI entry-point filename have not been created yet; their exact names and install/run commands are pending implementation.
+## Setup and Run (Windows PowerShell)
 
-## Setup and Run (Planned — Pending Implementation)
-
-**These instructions are planned and currently incomplete.** No application code or dependency manifest exists, so the FastAPI app cannot be installed or started from this repository yet. The commands below cover the planned local environment; pending steps are marked and use placeholders rather than invented filenames.
-
-### Planned Windows PowerShell setup
+Run these commands from the project root:
 
 ```powershell
 Set-Location "C:\Users\vaish\Quality-Desk"
-py -3 -m venv .venv
+python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
-
-If the `py` launcher is unavailable, replace `py -3 -m venv .venv` with `python -m venv .venv`.
 
 If PowerShell blocks script activation for the current session only:
 
@@ -79,23 +86,41 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\.venv\Scripts\Activate.ps1
 ```
 
-**Pending implementation — dependency installation:** No dependency manifest exists yet. Once implementation declares one, install the declared FastAPI/ASGI dependencies into the activated `.venv` using that manifest. The exact install command and manifest filename will be documented at that point; do not guess undeclared packages.
+If `python` is not on `PATH`, use the Python launcher (for example `py -3.11 -m venv .venv`) and then run the remaining commands with `.\.venv\Scripts\python.exe` in place of `python`.
 
-### Planned run on port 8080
+### Run on port 8080
 
-**Pending implementation:** the run command and FastAPI entry-point module/file do not exist yet. The application is planned to listen on `http://localhost:8080`.
-
-Illustrative shape only (angle-bracket placeholders are not real names):
+With the virtual environment activated:
 
 ```powershell
-python -m <declared-asgi-server> <application-module>:app --host 127.0.0.1 --port 8080
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8080
 ```
 
-Once the app exists, replace the placeholders with the implementation's declared server module and entry point, then open `http://localhost:8080`. Stop the server with `Ctrl+C`. This command has not been verified because the application is not built.
+The app is served at `http://127.0.0.1:8080` (also `http://localhost:8080`). Stop it with `Ctrl+C`. FastAPI's interactive API docs are available at `http://127.0.0.1:8080/docs` while the server runs.
+
+On startup the app creates `data/quality_desk.db` if missing, applies `app/schema.sql`, and idempotently seeds the three demo users and part specifications. Set the optional `QUALITY_DESK_DB` environment variable to point at a different local SQLite file path.
+
+### Verify it works
+
+In a second PowerShell window, while the server is running:
+
+```powershell
+Invoke-WebRequest -Uri "http://127.0.0.1:8080/health" -UseBasicParsing
+```
+
+Expected result: HTTP `200` with JSON body `{"status":"ok","database":"ok"}`.
+
+You can also verify the generated database exists:
+
+```powershell
+Test-Path ".\data\quality_desk.db"
+```
+
+Expected result: `True`. The database is created locally and ignored by Git.
 
 ## Demo Login (Planned — Not Yet Implemented)
 
-No login page or session handling exists yet. Once implemented, the planned login flow is: open `http://localhost:8080`, enter the user's name and demo PIN, and receive a server-verified, HTTP-only session. PINs will be stored hashed, and authorization will always be checked server-side.
+No login page or session handling exists yet. Once implemented, the planned login flow is: open `http://localhost:8080`, enter the user's name and demo PIN, and receive a server-verified, HTTP-only session. PINs are stored hashed in the `users` table; authorization will always be checked server-side.
 
 | User | Role | Demo PIN | Planned access summary |
 |---|---|---|---|
@@ -104,31 +129,31 @@ No login page or session handling exists yet. Once implemented, the planned logi
 | Vikram | Quality Head | `3333` | Record readings/final inspections; pack; record/complete/approve sorts; void any reading with reason; manage holds/quarantine; resolve reviews. Cannot record external release. |
 | Dispatch Scanner | API client (read-only) | Not a PIN user | API-key authenticated; only `GET /dispatch/check/{lot_id}`. Not a Dispatcher account. |
 
-These are local assessment demo credentials, not production authentication.
+These are local assessment demo credentials, not production authentication. The PINs above are the demo values; only hashed values are stored in SQLite.
 
 ## Dispatch Scanner API Key (Planned — Not Yet Implemented)
 
-- The Dispatch Scanner authenticates with an API key sent in the `X-API-Key` header and has read-only scope limited to `GET /dispatch/check/{lot_id}`. It is not a PIN login and cannot call any write endpoint.
-- No key, API client record, or app configuration exists yet. When implemented, the key is planned to be supplied through local configuration/environment or a hashed `api_clients` row (the exact environment variable name and loading mechanism are not yet defined).
-- **Never commit a real key.** `.gitignore` already excludes `.env` and `.env.*` (except `.env.example`), so `.env` is the planned private local file and `.env.example` is the tracked, empty placeholder. A planned local setup step is:
+- The Dispatch Scanner will authenticate with an API key sent in the `X-API-Key` header with read-only scope limited to `GET /dispatch/check/{lot_id}`. It will not use a PIN login and cannot call write endpoints.
+- No scanner key or authentication endpoint is implemented yet. The `api_clients` table exists in the schema for a future hashed `dispatch:check` client record; the exact configuration variable/loading mechanism is pending implementation.
+- **Never commit a real key.** `.gitignore` excludes `.env` and `.env.*` (except `.env.example`), so `.env` is the private local file and `.env.example` is the tracked, empty placeholder. A local setup step is:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Then set the scanner API key in `.env` using the variable name defined during implementation, or set an environment variable for the current process only. Do not place the real key in `README.md`, `PROMPTS.md`, source files, screenshots, or commits, and do not expose the check endpoint publicly.
+Set any future scanner key only in `.env` (using the variable name defined during implementation) or in a process-scoped environment variable. Do not place real keys in `README.md`, `PROMPTS.md`, source files, screenshots, or commits, and do not expose the check endpoint publicly.
 
-## How to Run Tests (Planned — Pending Implementation)
+## How to Run Tests
 
-No test files, test framework, or test command exist yet; nothing can be run or verified. Once implementation adds tests, the exact test command and prerequisites will be documented here. Planned tests cover classification boundaries, review-required/`250.04` handling, quantity conservation, rework cycles and terminal SCRAP, both quarantine triggers, packed-good preservation, containment-sort approval, audited voids, and fail-closed dispatch checks.
+No automated tests or test framework exist yet; no test command can be run. The foundation was verified manually with the health-check commands above. When automated tests are added, the exact test command and prerequisites will be documented here. Planned tests cover schema/conservation constraints, classification boundaries, review-required/`250.04` handling, rework cycles and terminal SCRAP, both quarantine triggers, packed-good preservation, containment-sort approval, audited voids, and fail-closed dispatch checks.
 
 ## Current Limitations and Deferred Features
 
 **Current limitations**
-- Documentation phase only: no FastAPI app, SQLite schema/database, HTML/CSS/JS frontend, API endpoints, dependency manifest, seed data, or tests exist.
-- Login, demo PINs, dispatch-check endpoint, and all planned UI/workflows are design-only and not runnable.
-- Exact setup-install/run/test commands and entry-point filenames are pending implementation and intentionally not fabricated here.
-- Open assumptions requiring stakeholder confirmation are listed in `ASSUMPTIONS.md §10` (including plausibility thresholds, final-inspection criteria, role details, sort-approval scope, and scanner key details).
+- Only the initial foundation exists: FastAPI app startup, SQLite schema/seed initialization, and `GET /health`. No authentication/sessions, lot/inspection/void/sort/quarantine/dispatch business endpoints, static frontend, or tests exist yet.
+- The schema and seed data are ready, but no business-rule validation beyond database constraints is implemented.
+- Demo login, scanner API-key authentication, and frontend screens are not runnable yet.
+- Open assumptions requiring stakeholder confirmation remain listed in `ASSUMPTIONS.md §10` (plausibility thresholds, final-inspection criteria, role details, sort-approval scope, scanner key details, and others).
 
 **Deferred features (per `ASSUMPTIONS.md §9`)**
 - Real SSO/password management, PIN rotation/admin UI, user CRUD.

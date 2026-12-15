@@ -2,15 +2,15 @@
 
 ## 1. What works
 
-Not implemented yet — documentation phase only.
+Initial application foundation only: the FastAPI app (`app.main:app`) starts on port 8080, initializes the SQLite schema and seed data (`users`, `api_clients`, `part_specs`, `lots`, `inspection_readings`, `reading_voids`, `final_inspections`, `lot_events`, `containment_sorts`), and serves `GET /health` returning `{"status":"ok","database":"ok"}`. `requirements.txt` declares FastAPI and Uvicorn. All business workflows remain unimplemented.
 
 ## 2. What partly works
 
-Not implemented yet — documentation phase only.
+SQLite schema initialization and idempotent seed data exist, including PBKDF2-hashed demo PINs, exact part-spec rows, conservation/status checks and indexes. No authentication, lot/inspection/void/sort/quarantine/dispatch endpoints, frontend, or automated tests are implemented yet.
 
 ## 3. What I did not do
 
-I did not start application implementation. No Python/FastAPI source files, dependency manifest, SQLite database or schema file, HTML/CSS/JS frontend, API endpoints, seed data, tests, or runnable setup/test commands have been created. Work so far is limited to documentation (`DESIGN.md`, `ASSUMPTIONS.md`, `README.md`, `DECISIONS.md`) and the pre-existing assessment working files; all described features and commands are planned or pending implementation.
+I have not implemented the business application yet beyond the initial foundation. I did not build the frontend (HTML/CSS/vanilla JS), login/session flow, Scanner API-key authentication, lot/inspection/void/containment-sort/quarantine/dispatch workflows, business-rule validation services, automated tests, or the full README/test commands for those features. `APPROACH.md` was not modified, and no Git commit or push was made without permission.
 
 ## 4. Architecture and business-rule decisions
 
