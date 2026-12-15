@@ -1,6 +1,6 @@
 # Quality Inspection & Scrap Containment Desk
 
-> **Status: initial application foundation implemented.** The FastAPI app starts on port 8080, initializes the SQLite schema and seed data, and exposes `GET /health`. All business workflows (authentication, lots, inspections, voids, containment sorts, dispatch gate, and UI) are still planned and not yet implemented.
+> **Status: foundation plus backend login/role authorization implemented.** The FastAPI app starts on port 8080, initializes the SQLite schema and seed data, exposes `GET /health`, and provides PIN login, logout, current-user lookup, and backend permission enforcement. Business workflows (lots, inspections, voids, containment sorts, quarantine propagation, dispatch gate, and the HTML/CSS/JS UI) are still planned and not yet implemented.
 
 ## What the Application Will Do
 
@@ -8,13 +8,20 @@ A local quality-desk application for inspecting manufactured lots against part-s
 
 ## Main Features
 
-### Implemented foundation
+### Implemented
 - Python/FastAPI entry point (`app.main:app`) with lifespan-managed SQLite initialization.
-- SQLite database creation at `data/quality_desk.db` (override with `QUALITY_DESK_DB`) with WAL mode, foreign keys, busy timeout, and `CHECK` constraints including the six-bucket conservation equation.
-- Documented schema tables: `users`, `api_clients`, `part_specs`, `lots`, `inspection_readings`, `reading_voids`, `final_inspections`, `lot_events`, `containment_sorts`.
-- Idempotent seed data: three demo users (Deepa, Sanjay, Vikram) with PBKDF2-hashed PINs, and exact part specifications for PN-20417, PN-20533, and PN-20901.
-- Basic health endpoint: `GET /health` returns HTTP 200 JSON when SQLite is reachable and fails closed with HTTP 503 if it is not.
-- Dependency manifest in `requirements.txt` and database files ignored by `.gitignore`.
+- SQLite database at `data/quality_desk.db` (override with `QUALITY_DESK_DB`) with WAL mode, foreign keys, busy timeout, and `CHECK` constraints including the six-bucket conservation equation.
+- Documented schema tables: `users`, `sessions`, `api_clients`, `part_specs`, `lots`, `inspection_readings`, `reading_voids`, `final_inspections`, `lot_events`, `containment_sorts`.
+- Idempotent seed data: Deepa, Sanjay, and Vikram with PBKDF2-hashed demo PINs, and exact part specs for PN-20417, PN-20533, and PN-20901.
+- `GET /health` health check (read-only, returns HTTP 503 if SQLite is unavailable).
+- **Backend authentication and role authorization:**
+  - `POST /auth/login` verifies name + PIN against the existing PBKDF2 helpers and creates a server-side session.
+  - Session token is random and stored only as a SHA-256 hash in the `sessions` table; the browser receives it in an HTTP-only, `SameSite=Lax` cookie (`quality_desk_session`, 8-hour lifetime, `Path=/`).
+  - `GET /auth/me` returns the authenticated user's safe public fields and granted permissions; PIN hashes are never exposed.
+  - `POST /auth/logout` revokes the server-side session and clears the cookie.
+  - Backend permission catalog (`app/permissions.py`) and FastAPI dependency `require_permission(...)` enforce documented role permissions server-side (401 unauthenticated, 403 unauthorized role).
+  - Tests in `tests/test_auth.py` cover valid logins for all three demo users, invalid PIN/unknown user, logout/session revocation, and unauthorized role access.
+- Dependency manifests: `requirements.txt` (runtime) and `requirements-dev.txt` (test tools). Database files and `.env` are ignored by `.gitignore`.
 
 ### Planned business features (not implemented yet)
 - Exact-decimal classification and review-required handling for suspicious/implausible or unspecified values.
@@ -24,7 +31,7 @@ A local quality-desk application for inspecting manufactured lots against part-s
 - Preserved eligibility for previously verified and packed `GOOD_PACKED` sub-lots.
 - 100% containment-sort workflow with Quality Head approval and audit trail.
 - Audited voiding with preserved original readings, mandatory reasons, and safe-reversal restrictions.
-- Demo PIN login/sessions, Dispatch Scanner API-key auth and `GET /dispatch/check/{lot_id}`, and the HTML/CSS/vanilla JS desk UI.
+- Dispatch Scanner API-key authentication and `GET /dispatch/check/{lot_id}`, plus the HTML/CSS/vanilla JS desk UI (including a browser login screen).
 
 ## Technology Stack
 
@@ -46,25 +53,27 @@ Quality-Desk/
 ├── DESIGN.md           # Concise architecture and business-rule design
 ├── PROMPTS.md          # Assessment prompt and attempt log
 ├── README.md           # This file
-├── requirements.txt    # Pinned FastAPI/Uvicorn dependencies
+├── requirements.txt    # Pinned runtime dependencies (FastAPI, Uvicorn)
+├── requirements-dev.txt# Pinned test dependencies (pytest, httpx)
 ├── app/
 │   ├── __init__.py     # Application package marker
-│   ├── config.py       # Project root, port 8080, and SQLite path configuration
+│   ├── auth.py         # Login/logout/me routes, session cookies, permission dependencies
+│   ├── config.py       # Project root, port 8080, SQLite path, session/cookie settings
 │   ├── db.py           # Connection pragmas, schema initialization, reference seeding
-│   ├── main.py         # FastAPI entry point and GET /health endpoint
-│   ├── schema.sql      # Documented SQLite entities, constraints, and indexes
+│   ├── main.py         # FastAPI app factory/entry point and GET /health
+│   ├── permissions.py  # Documented role-to-permission catalog and void ownership rule
+│   ├── schema.sql      # SQLite entities, constraints, sessions table, indexes
 │   └── security.py     # PBKDF2 PIN hashing/verification helpers
+├── tests/
+│   └── test_auth.py    # Login, invalid PIN, logout, and role-access tests
 └── data/
     └── quality_desk.db # Generated locally on first startup; ignored by Git
 ```
-
-No business endpoints, HTML/CSS/JS frontend, or automated test suite exists yet.
 
 ## Prerequisites
 
 - Windows with PowerShell
 - Python 3.11+ with `pip` and the `venv` module (local verification used Python 3.11.3)
-- A modern web browser if you want to open API docs in a browser
 - No Node.js build step and no external database server
 
 ## Setup and Run (Windows PowerShell)
@@ -86,7 +95,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\.venv\Scripts\Activate.ps1
 ```
 
-If `python` is not on `PATH`, use the Python launcher (for example `py -3.11 -m venv .venv`) and then run the remaining commands with `.\.venv\Scripts\python.exe` in place of `python`.
+If `python` is not on `PATH`, use the Python launcher (for example `py -3.11 -m venv .venv`) and run the remaining commands with `.\.venv\Scripts\python.exe` in place of `python`.
 
 ### Run on port 8080
 
@@ -98,42 +107,49 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8080
 
 The app is served at `http://127.0.0.1:8080` (also `http://localhost:8080`). Stop it with `Ctrl+C`. FastAPI's interactive API docs are available at `http://127.0.0.1:8080/docs` while the server runs.
 
-On startup the app creates `data/quality_desk.db` if missing, applies `app/schema.sql`, and idempotently seeds the three demo users and part specifications. Set the optional `QUALITY_DESK_DB` environment variable to point at a different local SQLite file path.
+On startup the app creates `data/quality_desk.db` if missing, applies `app/schema.sql` (including adding the `sessions` table to an existing foundation database), and idempotently seeds the three demo users and part specifications.
 
 ### Verify it works
 
-In a second PowerShell window, while the server is running:
+In a second PowerShell window while the server is running:
 
 ```powershell
 Invoke-WebRequest -Uri "http://127.0.0.1:8080/health" -UseBasicParsing
 ```
 
-Expected result: HTTP `200` with JSON body `{"status":"ok","database":"ok"}`.
+Expected: HTTP `200` with `{"status":"ok","database":"ok"}`.
 
-You can also verify the generated database exists:
+Verify login, current user, and logout with an HTTP-only session cookie:
 
 ```powershell
-Test-Path ".\data\quality_desk.db"
+$login = @{ name = "Deepa"; pin = "1111" } | ConvertTo-Json
+Invoke-RestMethod -Uri "http://127.0.0.1:8080/auth/login" -Method Post -ContentType "application/json" -Body $login -SessionVariable qd
+Invoke-RestMethod -Uri "http://127.0.0.1:8080/auth/me" -WebSession $qd
+Invoke-RestMethod -Uri "http://127.0.0.1:8080/auth/logout" -Method Post -WebSession $qd
 ```
 
-Expected result: `True`. The database is created locally and ignored by Git.
+Expected: login returns Deepa's `id`, `name`, `role: INSPECTOR`, and `permissions`; `/auth/me` returns the same; logout returns `{"status":"logged_out"}`. A PowerShell `Invoke-RestMethod` error after logout on `/auth/me` (HTTP 401) confirms the session was revoked. Cookies are HTTP-only, so they are not readable from JavaScript.
 
-## Demo Login (Planned — Not Yet Implemented)
+Optional session cookie settings: local HTTP uses `Secure` off; set `QUALITY_DESK_COOKIE_SECURE=true` only when serving over HTTPS.
 
-No login page or session handling exists yet. Once implemented, the planned login flow is: open `http://localhost:8080`, enter the user's name and demo PIN, and receive a server-verified, HTTP-only session. PINs are stored hashed in the `users` table; authorization will always be checked server-side.
+## Demo Login
 
-| User | Role | Demo PIN | Planned access summary |
+Backend login is implemented; there is no HTML login page yet. Later UI will call these JSON endpoints.
+
+| User | Role | Demo PIN | Backend permissions summary |
 |---|---|---|---|
-| Deepa | Inspector | `1111` | Create lots; record readings/final inspections; split/rework; record/complete 100% sorts; void her own readings with reason. Cannot approve sorts, void others' readings, pack, manage holds, record release, or use the dispatch check. |
-| Sanjay | Production Lead | `2222` | Create lots; split/rework; pack `GOOD_PACKED`; record external release. Cannot inspect, sort, void, or manage holds/quarantine. |
-| Vikram | Quality Head | `3333` | Record readings/final inspections; pack; record/complete/approve sorts; void any reading with reason; manage holds/quarantine; resolve reviews. Cannot record external release. |
-| Dispatch Scanner | API client (read-only) | Not a PIN user | API-key authenticated; only `GET /dispatch/check/{lot_id}`. Not a Dispatcher account. |
+| Deepa | Inspector | `1111` | `view_all`, `create_lot`, `record_reading`, `record_final_inspection`, `split_lot`, `record_containment_sort`, `void_reading` (own readings only; ownership check helper in `app/permissions.py`). Cannot approve sorts, pack, manage holds, record release, or use dispatch check. |
+| Sanjay | Production Lead | `2222` | `view_all`, `create_lot`, `split_lot`, `pack_good_sub_lot`, `record_external_release`. Cannot inspect, sort, void, or manage holds/quarantine. |
+| Vikram | Quality Head | `3333` | All `view_all` operations plus `record_reading`, `record_final_inspection`, `pack_good_sub_lot`, `record_containment_sort`, `approve_containment_sort`, `void_reading` (any reading), `place_manual_hold`, `place_manual_quarantine`, `release_on_hold`. Cannot record external release. |
+| Dispatch Scanner | API client (read-only) | Not a PIN user | Not implemented yet; API-key authenticated; only `GET /dispatch/check/{lot_id}`. Not a Dispatcher account. |
 
-These are local assessment demo credentials, not production authentication. The PINs above are the demo values; only hashed values are stored in SQLite.
+- Endpoint: `POST /auth/login`, JSON body `{"name":"Deepa","pin":"1111"}`.
+- Session cookie: `quality_desk_session`, HTTP-only, `SameSite=Lax`, `Path=/`, 8-hour lifetime; server stores only the token's SHA-256 hash. Logout revokes the session.
+- Invalid credentials return HTTP 401 with `{"detail":"Invalid name or PIN"}`; no PIN hashes or session token values are returned in JSON. The demo PINs above are local assessment values; only PBKDF2 hashes are stored in SQLite.
 
 ## Dispatch Scanner API Key (Planned — Not Yet Implemented)
 
-- The Dispatch Scanner will authenticate with an API key sent in the `X-API-Key` header with read-only scope limited to `GET /dispatch/check/{lot_id}`. It will not use a PIN login and cannot call write endpoints.
+- The Dispatch Scanner will authenticate with a read-only API key in the `X-API-Key` header and scope `dispatch:check`, limited to `GET /dispatch/check/{lot_id}`. It will not use a PIN login and cannot call write endpoints.
 - No scanner key or authentication endpoint is implemented yet. The `api_clients` table exists in the schema for a future hashed `dispatch:check` client record; the exact configuration variable/loading mechanism is pending implementation.
 - **Never commit a real key.** `.gitignore` excludes `.env` and `.env.*` (except `.env.example`), so `.env` is the private local file and `.env.example` is the tracked, empty placeholder. A local setup step is:
 
@@ -145,15 +161,25 @@ Set any future scanner key only in `.env` (using the variable name defined durin
 
 ## How to Run Tests
 
-No automated tests or test framework exist yet; no test command can be run. The foundation was verified manually with the health-check commands above. When automated tests are added, the exact test command and prerequisites will be documented here. Planned tests cover schema/conservation constraints, classification boundaries, review-required/`250.04` handling, rework cycles and terminal SCRAP, both quarantine triggers, packed-good preservation, containment-sort approval, audited voids, and fail-closed dispatch checks.
+Install the development test dependencies once and run pytest from the project root:
+
+```powershell
+Set-Location "C:\Users\vaish\Quality-Desk"
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+Current tests (`tests/test_auth.py`) cover valid login for Deepa/Sanjay/Vikram, invalid PIN/unknown-user rejection, logout/session revocation, and backend unauthorized-role access. Future tests will cover conservation, classification boundaries, review-required/`250.04` handling, rework cycles and terminal SCRAP, both quarantine triggers, packed-good preservation, containment-sort approval, audited voids, and fail-closed dispatch checks.
 
 ## Current Limitations and Deferred Features
 
 **Current limitations**
-- Only the initial foundation exists: FastAPI app startup, SQLite schema/seed initialization, and `GET /health`. No authentication/sessions, lot/inspection/void/sort/quarantine/dispatch business endpoints, static frontend, or tests exist yet.
-- The schema and seed data are ready, but no business-rule validation beyond database constraints is implemented.
-- Demo login, scanner API-key authentication, and frontend screens are not runnable yet.
-- Open assumptions requiring stakeholder confirmation remain listed in `ASSUMPTIONS.md §10` (plausibility thresholds, final-inspection criteria, role details, sort-approval scope, scanner key details, and others).
+- Backend authentication and permission enforcement are implemented; there is no HTML/CSS/JS login or desk UI yet.
+- Business workflows and endpoints are not implemented: lots, inspections, splits/rework/packing, final inspections, voids, containment sorts, holds/quarantine, release recording, and dispatch check.
+- Dispatch Scanner API-key authentication is not implemented yet.
+- Only authentication tests exist; business invariant tests are pending.
+- Open assumptions requiring stakeholder confirmation remain listed in `ASSUMPTIONS.md §10`.
 
 **Deferred features (per `ASSUMPTIONS.md §9`)**
 - Real SSO/password management, PIN rotation/admin UI, user CRUD.

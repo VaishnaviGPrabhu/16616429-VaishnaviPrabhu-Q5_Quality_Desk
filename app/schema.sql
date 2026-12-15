@@ -18,6 +18,15 @@ CREATE TABLE IF NOT EXISTS api_clients (
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+CREATE TABLE IF NOT EXISTS sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash TEXT NOT NULL UNIQUE,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS part_specs (
     part_number TEXT PRIMARY KEY,
     nominal_mm TEXT,
@@ -166,6 +175,8 @@ CREATE TABLE IF NOT EXISTS containment_sorts (
     )
 );
 
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_lots_parent_lot_id ON lots(parent_lot_id);
 CREATE INDEX IF NOT EXISTS idx_lots_root_lot_id ON lots(root_lot_id);
 CREATE INDEX IF NOT EXISTS idx_readings_lot_sequence

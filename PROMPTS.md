@@ -404,6 +404,32 @@ FAILED ATTEMPTS / NOTES
 - Foundation self-review: the initial `inspection_readings` terminal-scrap CHECK required `is_valid = 1`, which would have prevented safely voiding a terminal-scrap reading while retaining the original row. The check was relaxed to allow the original terminal-scrap reading to remain when `is_valid` becomes 0.
 - No Git commit or push was performed because permission has not been granted.
 
+PROMPT 8
+Implement the login and role-based authorization feature next.
+
+Read DESIGN.md and ASSUMPTIONS.md carefully. Use the existing FastAPI and SQLite foundation.
+
+Requirements:
+- Login for Deepa (PIN 1111), Sanjay (PIN 2222), and Vikram (PIN 3333).
+- Verify PINs using the existing PBKDF2 security helpers.
+- Implement secure server-side sessions using HTTP-only cookies.
+- Enforce role permissions on the backend, not just the frontend.
+- Add logout.
+- Never expose PIN hashes or secrets.
+- Add tests for valid login, invalid PIN, logout, and unauthorized role access.
+- Do not modify the database schema unless necessary; explain any required changes.
+- Update README.md, DECISIONS.md and PROMPTS.md.
+- Do not modify APPROACH.md.
+- Do not commit or push.
+
+Implement this feature completely, run tests, fix errors, and explain how I can verify it manually.
+
+FAILED ATTEMPTS / NOTES (Auth phase)
+- Initial draft of `tests/test_auth.py` contained a placeholder import line that was syntactically invalid; it was replaced immediately with the real test file before running tests.
+- `python -m pytest -q` passed all 6 tests; one non-failing Starlette deprecation warning about `httpx`/`httpx2` was emitted.
+- Schema change: added `sessions` table to `app/schema.sql` so sessions are server-side, hashed, and revocable on logout.
+- No Git commit or push was performed because permission has not been granted.
+
 
 
 PROMPT6
@@ -450,3 +476,22 @@ After completing this foundation:
 - List anything incomplete or requiring my attention.
 
 Do not start the next implementation phase until I verify this foundation.
+
+Implement the login and role-based authorization feature next.
+
+Read DESIGN.md and ASSUMPTIONS.md carefully. Use the existing FastAPI and SQLite foundation.
+
+Requirements:
+- Login for Deepa (PIN 1111), Sanjay (PIN 2222), and Vikram (PIN 3333).
+- Verify PINs using the existing PBKDF2 security helpers.
+- Implement secure server-side sessions using HTTP-only cookies.
+- Enforce role permissions on the backend, not just the frontend.
+- Add logout.
+- Never expose PIN hashes or secrets.
+- Add tests for valid login, invalid PIN, logout, and unauthorized role access.
+- Do not modify the database schema unless necessary; explain any required changes.
+- Update README.md, DECISIONS.md and PROMPTS.md.
+- Do not modify APPROACH.md.
+- Do not commit or push.
+
+Implement this feature completely, run tests, fix errors, and explain how I can verify it manually.
