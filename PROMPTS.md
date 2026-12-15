@@ -495,3 +495,39 @@ Requirements:
 - Do not commit or push.
 
 Implement this feature completely, run tests, fix errors, and explain how I can verify it manually.
+
+
+Implement the Lot Management module for the Quality Inspection & Scrap Containment Desk.
+
+First, read DESIGN.md, ASSUMPTIONS.md, and inspect the existing application code, database schema, permissions, and tests.
+
+Implement:
+
+1. Create production lots with unique lot IDs.
+2. Associate each lot with a valid part number and initial quantity.
+3. Initialize the six quantity buckets correctly.
+4. Display a list of lots and their details.
+5. Support searching/filtering lots by ID, part number, and status.
+6. Preserve parent-child genealogy fields for future lot splitting.
+7. Enforce role-based permissions using the existing authorization system.
+8. Validate inputs and reject invalid quantities or part numbers.
+9. Use database transactions for all quantity-related writes.
+10. Preserve the six-bucket quantity conservation constraint.
+
+Important:
+- Follow DESIGN.md and ASSUMPTIONS.md exactly.
+- Do not implement inspection, splitting, rework, quarantine, or dispatch yet.
+- Do not invent business rules.
+- Add automated tests for successful lot creation, invalid input, unauthorized access, duplicate IDs, and quantity conservation.
+- Update README.md, DECISIONS.md, and PROMPTS.md.
+- Do not modify APPROACH.md.
+- Do not commit or push.
+
+Run the complete test suite, fix failures, and report:
+- Files created/modified.
+- Endpoints implemented.
+- Test results.
+- Manual verification instructions.
+- Remaining limitations.
+
+Stop after completing Lot Management.
