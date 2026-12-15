@@ -1,253 +1,52 @@
-# DESIGN.md — Quality Inspection & Scrap Containment Desk (Question 5)
+# DESIGN.md — Quality Inspection & Scrap Containment Desk
 
-## 1. System Architecture and Components
+## 1. Architecture and Stack
+- Local **Python / FastAPI** app on port **8080** serving a static **HTML/CSS/vanilla JS** desk UI and JSON API; no external services.
+- **SQLite** is the source of truth (foreign keys ON, WAL mode, busy timeout). Writes use one `BEGIN IMMEDIATE` transaction; the dispatch check is read-only.
+- Modules: PIN/API-key auth, exact-decimal classification, lot inventory/genealogy, containment/quarantine/propagation/sort approval, audited void, read-only dispatch gate.
 
-### Overview
-A local, server-rendered-friendly web application (single FastAPI service + static frontend) for recording inspection outcomes, managing lot genealogy, enforcing containment rules, and safely gating dispatch.
+## 2. Users and Authorization
+| User | Role / Credential | Permissions |
+|---|---|---|
+| Deepa | Inspector, PIN `1111` | Create lots; record readings/final inspections; split/rework; record/complete 100% sorts; void **own** readings (reason required). Cannot approve sorts, void others' readings, pack, manage holds, record release, or use dispatch check. |
+| Sanjay | Production Lead, PIN `2222` | Create lots; split/rework; pack `GOOD_PACKED`; record external release. Cannot inspect, sort, void, or manage holds/quarantine. |
+| Vikram | Quality Head, PIN `3333` | Record readings/final inspections; pack; record/complete/approve/reject sorts (approval requires reason and clears quarantine); void any reading (reason required); place holds/quarantine; release non-quarantine `ON_HOLD`; resolve reviews. Cannot record external release. |
+| Dispatch Scanner | API key (read-only) | Only `GET /dispatch/check/{lot_id}`; not a PIN user or Dispatcher account. |
 
-### Components
-- **FastAPI backend (port 8080)**
-  - REST JSON API for lots, inspections, voids, quarantine actions, and dispatch.
-  - Business-rule enforcement (classification validation, quarantine triggers, rework limits, quantity conservation, fail-closed dispatch).
-  - Transactional service layer (SQLite) with explicit domain errors.
-- **SQLite database (local file, e.g., `app.db`)**
-  - Source of truth for lots, inspection readings, quantity ledger/events, void audits, and dispatch records.
-  - Foreign keys enabled (`PRAGMA foreign_keys=ON`).
-- **Frontend (HTML/CSS/vanilla JS)**
-  - Single-page desk UI served by FastAPI static files.
-  - Screens/sections: lot queue & details, record inspection, split/genealogy view, quarantine/void actions (role-gated), dispatch request/result.
-  - Uses fetch() against API; displays server-side validation and rule failures.
-- **Audit/logging (application-level)**
-  - Immutable audit rows for voids, quarantine state changes, dispatch decisions, and lot splits.
-  - Server logs for operational errors (no sensitive mutation without DB record).
+- PINs hashed/server-verified; HTTP-only sessions; roles server-side. Scanner uses `X-API-Key`; no other endpoint accepts it.
+- **Void:** Deepa may void only her recorded readings; Vikram any; Sanjay cannot. Mandatory reason; original retained; actor/reason/timestamp audited. Voiding **never clears `QUARANTINED`** or replaces sort approval.
+- **Rework ceiling:** no role creates a cycle-3 child or overrides/defers terminal SCRAP.
 
-### Runtime / Deployment
-- Local process: `uvicorn` serving API + static frontend on `http://localhost:8080`.
-- No external services. SQLite chosen for assessment realism and transactional integrity.
+## 3. Part Specifications and Classification
+Exact decimal millimetres against the lot's `part_number`; listed intervals are inclusive.
 
-## 2. Database Entities and Relationships
+| Part | Nominal | PASS | REWORK | SCRAP | Review-required (no invented disposition) |
+|---|---|---|---|---|---|
+| PN-20417 | 25.000 ± 0.015 | 24.985–25.015 | 24.960–24.984 | < 24.960 or > 25.015 | Unmatched/invalid/implausible (e.g., `250.04`) |
+| PN-20533 | 42.000 ± 0.020 | 41.980–42.020 | 42.021–42.080 | < 41.980 (Auto-SCRAP) | > 42.080, gaps, invalid/implausible |
+| PN-20901 | Not stated | 0.000–0.030 | 0.031–0.060 | > 0.060 | < 0.000, unmatched/invalid, or flagged suspicious |
 
-### Core entities
-1. **users** (minimal local auth stub / selectable actor for assessment)
-   - `id` (PK), `name`, `role` (`INSPECTOR`, `QUALITY_SUPERVISOR`, `DISPATCHER`), `active`.
-   - Used for attribution and permission checks (simple header/session stub; see Assumptions).
+- **Precedence:** validity/plausibility guard (`ASSUMPTIONS.md §3`) → listed band → unlisted region (`REVIEW_REQUIRED`: `SUSPICIOUS` or `UNSPECIFIED_REGION`). `REVIEW_REQUIRED` moves no quantity, sets `ON_HOLD`, and blocks processing until resolved.
+- Readings consume the inspectable input (`uninspected_qty` for `INCOMING`, `rework_qty` for a `REWORK` child). `PASS` → `available_pass_qty`; `REWORK` → `rework_qty` (cycle 0) or remains `rework_qty` (cycle 1); `SCRAP` → `scrap_qty`.
+- On a lot at `rework_cycle >= 2`, a REWORK-band result is automatically **terminal SCRAP** (`is_terminal_scrap = true`, `MAX_REWORK_CYCLES_EXCEEDED`) → `scrap_qty`; it counts as a valid SCRAP and is never dispatchable.
 
-2. **lots**
-   - `id` (PK), `lot_code` (unique), `parent_lot_id` (FK -> lots.id, nullable), `root_lot_id` (FK -> lots.id), `source_type` (`INCOMING`/`REWORK`/`SPLIT`), `rework_cycle` (int, 0-2), `status` (`OPEN`, `ON_HOLD`, `QUARANTINED`, `CLOSED`), `total_qty` (int), `available_pass_qty` (int, unreleased verified good), `released_pass_qty` (int, previously dispatched verified good), `rework_qty` (int), `scrap_qty` (int), `uninspected_qty` (int), `quarantine_reason` (nullable), `created_at`, `updated_at`.
-   - Represents a physical quantity container. Parent-child links form genealogy.
+## 4. Data Entities and Relationships
+- `users` (seeded Deepa/Sanjay/Vikram, hashed PINs), `api_clients` (scanner `dispatch:check` key), `part_specs`.
+- `lots`: `parent_lot_id`/`root_lot_id`, `part_number`, `lot_type` (`INCOMING`/`REWORK`/`GOOD_PACKED`), `rework_cycle` 0–2, `quality_status` (`OPEN`/`ON_HOLD`/`QUARANTINED`/`CLOSED`), `quarantine_reason`, six quantity buckets.
+- `inspection_readings` (immutable; sequence, exact value, classification, review/terminal-scrap flags, quantity) with 0..1 `reading_voids` (original values, actor, mandatory reason, timestamp); `final_inspections` (`PASS`/`FAIL`, performer, reason/notes on FAIL, timestamp); `containment_sorts` (lot, `affected_qty`, `inspected_qty`, outcome, performer, status, approver/timestamp/reason); append-only `lot_events` audit.
+- Relationships: self-referential `lots` tree; lots have many readings/final inspections/sorts/events; reading has 0..1 void. No dispatch-request table. Detailed fields: `ASSUMPTIONS.md §11`.
 
-3. **inspection_readings**
-   - `id` (PK), `lot_id` (FK), `inspector_user_id` (FK), `sequence_no` (per-lot monotonic), `measured_value` (numeric), `classification` (`PASS`, `REWORK`, `SCRAP`, `SUSPICIOUS`), `is_valid` (bool; false when voided/superseded), `is_suspicious` (bool), `quantity` (int, default 1), `notes` (nullable), `created_at`.
-   - Immutable measurement record; classification drives quantity movement. `SUSPICIOUS` readings do not move quantity to pass/rework/scrap until resolved.
+## 5. Workflows and Business Rules
+- **Inspection/splits:** create `OPEN` lot (cycle 0, `uninspected_qty = total_qty`); capture reading/final inspection; classify/move quantity; split REWORK or pack PASS into `GOOD_PACKED`. First REWORK may create cycle-1 child; later REWORK after cycle 1 may create cycle-2; never cycle 3. Child inherits `root_lot_id`/`rework_cycle` (only rework child increments); transfer `q` from parent `total_qty`/source bucket to child. Only `OPEN` lots split/pack; no child from `ON_HOLD`/`QUARANTINED`; audited.
+- **Quantity conservation:** `total_qty = uninspected_qty + available_pass_qty + packed_good_qty + released_good_qty + rework_qty + scrap_qty` (non-negative integers; only new incoming lots add system quantity). Example: 100 → 3 REWORK + 97 PASS → rework child 3 (parent 97 PASS, child 3 rework), total 100; packing 97 into `GOOD_PACKED` preserves 100. Every mutation rechecks the invariant transactionally; release moves `packed_good_qty → released_good_qty`.
+- **Quarantine triggers (automatic):** (1) last two valid, non-voided, classified readings both SCRAP (PASS/REWORK breaks; REVIEW never counts; per lot; terminal SCRAP counts), in the reading transaction; or (2) explicit final-inspection `FAIL` by Deepa/Vikram with reason/notes and auditable `FINAL_INSPECTION_FAILED`—no invented criteria; PASS does not clear quarantine. Either sets `QUARANTINED`, blocks normal operations, and propagates only to affected descendants (`uninspected_qty > 0 OR available_pass_qty > 0 OR rework_qty > 0`). `GOOD_PACKED` children are **not** quarantined by parent propagation.
+- **100% containment-sort approval (clears any quarantine):** record `containment_sorts` with `affected_qty` = current blocked on-hand quantity (`uninspected + available_pass + packed_good + rework`; excludes scrap/released), `inspected_qty = affected_qty` (100%), outcome, performer (Deepa/Vikram), timestamp. Only Vikram approves/rejects with actor, timestamp and mandatory reason in sort and audit trail. Quantities stay blocked until approval; approval revalidates blocked quantity and clears quarantine only if no other review/hold remains (else `ON_HOLD`). Rejection leaves `QUARANTINED`; each affected descendant needs its own approved sort. Manual quarantine clears only this way. **Voiding is separate and never clears quarantine.**
+- **Packed-good exception:** previously verified/packed `GOOD_PACKED` sub-lots (e.g., 40 packed good parts while remaining 60 are later quarantined) stay independently dispatch-eligible if `OPEN` and without direct quarantine, final-inspection failure, unresolved review, or independent issue. Direct issues/direct quarantine still block that child. `released_good_qty` is never re-quarantined/recalled; genealogy and quantities remain conserved.
+- **Audited void:** safe reversal only; reject 409 if affected quantity moved onward to another bucket/child/packing/release or cannot safely be reversed. Original retained; actor/reason/timestamp audited; reading sequence recomputed.
+- **Dispatch gate — `GET /dispatch/check/{lot_id}`:** Scanner API key only; read-only (no writes, inventory/shipment changes, or lot mutation); <50 ms p95, no cached allow. **Fail closed: only `200` with `allowed: true` permits.** Required: valid key/scope; unique lot/spec; lot's own status `OPEN`; `lot_type = GOOD_PACKED`, `packed_good_qty > 0`, `uninspected = available_pass = rework = scrap = 0`; no unresolved review or direct quarantine/independent issue; valid conservation/lineage. Ancestor quarantine alone is **not** a denial. Missing, ambiguous, held, quarantined, unverified, integrity/DB error or timeout denies (codes: `ASSUMPTIONS.md §11`); any non-200/timeout/malformed response means deny. `released_good_qty` is separate history, never dispatchable. Release recording is a separate audited Sanjay action.
+- **Concurrency:** split/pack, propagation, quarantine triggers, sort approval/clearance and audit events commit atomically or roll back; concurrent modification returns 409.
 
-4. **reading_voids** (audit)
-   - `id` (PK), `reading_id` (FK, unique), `voided_by_user_id` (FK), `reason` (required text), `original_measured_value`, `original_classification`, `original_quantity`, `created_at`.
-   - Preserves original reading data and reason; the reading row remains (marked invalid/voided) for traceability.
-
-5. **lot_events** (quantity/audit ledger)
-   - `id` (PK), `lot_id` (FK), `event_type` (`CREATED`, `INSPECTED`, `SPLIT`, `QUARANTINED`, `QUARANTINE_PROPAGATED`, `VOIDED`, `DISPATCH_APPROVED`, `DISPATCH_DENIED`), `actor_user_id` (FK nullable), `details_json`, `created_at`.
-   - Append-only trace of business-significant actions.
-
-6. **dispatch_requests**
-   - `id` (PK), `lot_id` (FK), `requested_qty` (int), `requested_by_user_id` (FK), `status` (`APPROVED`, `DENIED`), `denial_reason` (nullable), `created_at`.
-   - Records fail-closed dispatch decisions.
-
-### Relationships
-- `lots.parent_lot_id -> lots.id` (self-referential genealogy; one parent, many children).
-- `lots` 1-to-many `inspection_readings`.
-- `inspection_readings` 1-to-0..1 `reading_voids`.
-- `lots` 1-to-many `lot_events` and `dispatch_requests`.
-- `users` 1-to-many readings/voids/dispatches/events.
-
-### Quantity conservation invariant (schema + service)
-For every lot at all times:
-`total_qty = uninspected_qty + available_pass_qty + released_pass_qty + rework_qty + scrap_qty`.
-- All quantities are non-negative integers.
-- Splits move quantities from parent to child lots; parent totals are reduced by the moved amount (or parent is closed) so global physical quantity is conserved across the genealogy.
-- Dispatch moves quantity only from `available_pass_qty` to `released_pass_qty` (no quantity creation/destruction).
-
-## 3. User Roles and Permissions
-
-| Capability | Inspector | Quality Supervisor | Dispatcher |
-|---|---:|---:|---:|
-| View lots, readings, genealogy, audit trail | Yes | Yes | Yes |
-| Create lot / register incoming lot | Yes | Yes | No |
-| Record inspection reading (PASS/REWORK/SCRAP) | Yes | Yes | No |
-| Flag/record suspicious measurement | Yes | Yes | No |
-| Resolve suspicious reading (confirm/void) | No | Yes | No |
-| Void a reading (with reason) | No | Yes | No |
-| Create rework/split child lot | Yes | Yes | No |
-| Place/release quarantine (manual release only with justification) | No | Yes | No |
-| Request/execute dispatch | No | No | Yes |
-| View dispatch decisions | Yes | Yes | Yes |
-
-**Permission enforcement:** API checks role per endpoint (role provided by a simple dev auth selector/header for the assessment). UI hides unauthorized actions but server is authoritative.
-
-## 4. Inspection Workflow
-
-1. **Lot intake**: Inspector creates a lot with `lot_code` and `total_qty`; quantities start as `uninspected_qty = total_qty`.
-2. **Measurement capture**: Inspector records a reading (measured value + quantity, default 1). System evaluates plausibility and classification rules.
-3. **Classification outcome**:
-   - Valid PASS/REWORK/SCRAP: system records reading, decrements `uninspected_qty`, increments the matching bucket.
-   - Suspicious reading: system records as `SUSPICIOUS` (invalid for disposition), does not move quantity; supervisor must resolve.
-4. **Containment checks (after each valid reading)**: system evaluates consecutive-valid-SCRAP rule; if triggered, lot is quarantined automatically.
-5. **Disposition / split**:
-   - PASS quantity remains in lot as `available_pass_qty` (eligible for dispatch only if lot not quarantined and rules pass).
-   - REWORK quantity may be moved to a rework child lot (consuming parent's `rework_qty`) subject to rework-cycle limit.
-   - SCRAP quantity remains recorded as scrap (non-dispatchable); physical segregation is represented by status/bucket.
-6. **Void (supervisor only)**: erroneous reading is voided with reason; original reading retained. Quantity effects of a previously valid reading are reversed by a compensating ledger transaction and counters are recalculated/adjusted atomically.
-7. **Dispatch**: Dispatcher requests dispatch of available pass quantity; API performs fail-closed checks and records approval/denial.
-
-## 5. PASS, REWORK and SCRAP Classification
-
-### Measurement bands (configurable constants)
-- **Spec PASS range:** `99.50 – 100.50 mm` (inclusive) for the nominal 100 mm dimension used in the scenario.
-- **REWORK range:** measurable but out of PASS, within repairable bounds `99.00–99.49` or `100.51–101.00`.
-- **SCRAP range:** outside repairable bounds but within plausible measurement envelope `>= 90.00 and < 99.00` or `> 101.00 and <= 110.00`.
-- **SUSPICIOUS:** outside plausible envelope (e.g., `250.04`), non-numeric/absurd, or flagged by operator; cannot be auto-applied as PASS/REWORK/SCRAP.
-
-### Rules
-- PASS: quantity becomes verified good (`available_pass_qty`) but **not released** until dispatched.
-- REWORK: quantity becomes `rework_qty`; may only be processed via a rework child lot within cycle limits.
-- SCRAP: quantity becomes `scrap_qty`; never dispatchable.
-- Classification is stored on the reading; only **valid, non-voided, non-suspicious** readings affect inventory and quarantine counters.
-
-## 6. Lot Splitting and Parent-Child Genealogy
-
-- A lot may be split when it contains mixed outcomes (common case: some PASS, some REWORK/SCRAP, or rework sub-batch).
-- **Split operation** creates a child `lots` row with `parent_lot_id` set, `root_lot_id` inherited, and an explicit `source_type`/`rework_cycle`.
-- The quantity moved to the child is deducted from the corresponding parent bucket and from parent `total_qty` (parent becomes a lineage/container record). The child receives `total_qty = moved_qty` and the matching bucket populated.
-- Genealogy is queryable as a tree from `root_lot_id` / `parent_lot_id`.
-- Constraints:
-  - Cannot split more than available bucket quantity.
-  - Cannot create a REWORK child if it would exceed max rework cycles.
-  - Cannot split or create a child lot from a `QUARANTINED` or `ON_HOLD` parent (prevents bypassing containment).
-  - Splits inherit the parent's `rework_cycle`; only converting REWORK quantity into a rework child increments it.
-  - Every split writes a `lot_events` record with before/after quantities.
-
-## 7. Quantity Conservation
-
-Conservation is enforced at three levels:
-1. **Domain validation**: every mutation computes new bucket values and rejects any operation that would make totals negative or inconsistent.
-2. **Transactional check**: mutation + audit/event rows commit in one SQLite transaction; on failure, rollback.
-3. **Invariant assertion**: service re-reads/writes the lot row and verifies `total_qty == sum(buckets)` before commit.
-
-**Global conservation across split:** when moving `q` from parent to child, perform `parent.total_qty -= q; parent.bucket -= q; child.total_qty += q; child.bucket += q` in the same transaction. No dispatch or scrap operation deletes physical quantity from the record; it only changes state/bucket.
-
-## 8. Rework Cycle Restrictions
-
-- `rework_cycle` starts at 0 for incoming lots.
-- Creating a REWORK child lot increments cycle: `child.rework_cycle = parent.rework_cycle + 1`.
-- **Maximum 2 rework cycles permitted**: a lot with `rework_cycle >= 2` cannot produce another REWORK child lot (rework quantity must be scrapped or held for disposition per supervisor process; the system blocks further rework creation).
-- Cycle count is tracked on the lot and inherited through lineage (`root_lot_id`), preventing reset by splitting.
-- Re-inspection after rework is recorded on the child lot; PASS on a rework child becomes `available_pass_qty` only if not quarantined.
-
-## 9. Automatic Quarantine Rules
-
-- Trigger: **two consecutive valid SCRAP readings** for the same lot (by `sequence_no`).
-- "Valid" means: `is_valid = true`, not voided, not suspicious/unresolved, and classification is `SCRAP`.
-- Evaluation runs inside the same transaction as reading insertion.
-- On trigger:
-  - Set lot `status = QUARANTINED`, record `quarantine_reason` (e.g., `TWO_CONSECUTIVE_VALID_SCRAP_READINGS`).
-  - Write `QUARANTINED` lot event with triggering reading IDs.
-  - Block dispatch of all unreleased quantities on the lot.
-- Clearing quarantine:
-  - **Automatic two-SCRAP quarantine:** only cleared when a supervisor voids a triggering SCRAP reading (with audited reason), after which the consecutive-SCRAP rule is recomputed and the lot returns to `OPEN` only if the trigger no longer holds. There is no free-form "release anyway" override.
-  - **Manual quarantine:** placed by a supervisor; may be released by a supervisor with a mandatory reason.
-  - **Propagated quarantine:** remains until a supervisor releases each affected descendant with a mandatory reason, even if the parent's quarantine is later lifted.
-  - Every hold/release writes a `lot_events` record with actor and reason.
-
-## 10. Handling of Suspicious Measurements and Audited Void Operations
-
-### Suspicious measurements (e.g., 250.04)
-- On input, the API validates the measurement against the plausible envelope.
-- A value like `250.04` for a 100 mm nominal feature is classified as **SUSPICIOUS** (out of plausible range), not as SCRAP.
-- System behavior:
-  - Stores the reading with `is_suspicious=true`, `classification='SUSPICIOUS'`, `is_valid=false` for disposition.
-  - Does **not** move `uninspected_qty` to scrap/rework/pass.
-  - Marks lot `ON_HOLD` (or keeps existing stricter hold) pending supervisor review; creates an audit event.
-  - Supervisor may: (a) **Void** the reading with reason (e.g., transposed decimal / sensor error), or (b) **Confirm and reclassify** with reason if truly measured (rare) — confirmation requires supervisor and creates an auditable correction event; only then may it affect disposition/quarantine counters.
-- Suspicious readings are never counted as "valid SCRAP readings" for the auto-quarantine trigger.
-
-### Audited void operations
-- Only QUALITY_SUPERVISOR may void.
-- Void requires non-empty `reason`.
-- Void action:
-  - Creates `reading_voids` row capturing original value/classification/quantity, actor, timestamp.
-  - Marks reading `is_valid=false`, `voided_at`/status indicator set (reading row retained).
-  - Atomically reverses any quantity effects previously applied by that reading (moves quantity back to `uninspected_qty`).
-  - Void is rejected (409, no changes) if the affected quantity is no longer in that lot's bucket because it was split to a child, reworked, or released by dispatch. This prevents negative buckets and retroactive recall.
-  - Recomputes consecutive-valid-SCRAP state from remaining valid readings; automatic quarantine is cleared only if the trigger no longer holds.
-- Original reading is never deleted or overwritten.
-
-## 11. Quarantine Propagation to Child Lots
-
-- When a lot becomes quarantined, propagation applies to **existing child lots that contain unreleased/unverified on-hand quantity** and to any future children.
-- Propagation rule (transactional):
-  - Find descendant lots (`parent_lot_id` chain / `root_lot_id`) where `available_pass_qty > 0 OR rework_qty > 0 OR uninspected_qty > 0`.
-  - Mark those descendants `QUARANTINED` with reason `PROPAGATED_FROM_PARENT:<lot_code>` unless already quarantined/closed-scrap.
-  - Do **not** alter `released_pass_qty` (already dispatched good parts) or `scrap_qty`; these remain recorded for traceability.
-- Rationale: previously released good parts are physically gone but must remain distinguishable; unreleased quantities are fail-closed.
-- If a child lot has only `released_pass_qty` and/or `scrap_qty` and no on-hand quantity (`uninspected_qty = available_pass_qty = rework_qty = 0`), its status is not changed: nothing in it is dispatchable because dispatch can only consume `available_pass_qty`, and its release history is preserved.
-- Propagation is downward only (descendants), never to a parent or sibling. No new child lots can be created from a held or quarantined lot.
-
-## 12. Dispatch API and Fail-Closed Behaviour
-
-### Endpoint
-`POST /api/dispatch`
-Request: `{ "lot_id": "...", "quantity": <int>, "actor_user_id": "..." }`
-
-### Fail-closed checks (all must pass inside a transaction)
-1. Actor exists and has `DISPATCHER` role.
-2. Lot exists and is locked for update (transaction).
-3. Lot status is `OPEN` (not `ON_HOLD`, not `QUARANTINED`, not `CLOSED`).
-4. Requested quantity > 0 and <= `available_pass_qty`.
-5. No unresolved suspicious readings for the lot.
-6. No ancestor (root or parent chain) is `QUARANTINED`; quarantined descendants are already caught by the status check in step 3.
-7. Recomputed invariant holds (`total_qty == sum(buckets)`).
-8. DB read/write succeeds; any ambiguity, missing data, or failed check => deny.
-
-### Behavior
-- **Pass:** atomically decrement `available_pass_qty`, increment `released_pass_qty`, write `dispatch_requests` APPROVED and `lot_events` DISPATCH_APPROVED, commit.
-- **Fail:** do not mutate quantities. Write `dispatch_requests` DENIED with reason when possible; if the DB cannot safely record the denial, return 503/500 and log. API response indicates denial and reason. Default is **deny**.
-- Idempotency key (optional, included if time allows) prevents double-dispatch on retry.
-
-## 13. Concurrency and Transaction Handling
-
-- **SQLite configuration:** `foreign_keys=ON`, `WAL` mode for better read concurrency, `busy_timeout` set.
-- **Transaction boundary:** each business command (record reading, void, split, quarantine, dispatch) runs in a single service-layer transaction (`BEGIN IMMEDIATE` for write commands) to avoid write-write races.
-- **Row locking pattern:** read lot row at transaction start and revalidate before commit; for SQLite this is serialized by write transaction. Service uses `SELECT ...` followed by guarded update in same transaction.
-- **Optimistic guard:** updates include `WHERE id=? AND updated_at=?` (or status/quantity preconditions) to detect concurrent mutation; on conflict return 409.
-- **Idempotency:** dispatch accepts an optional client idempotency key; unique constraint prevents duplicate approval.
-- **Atomic side effects:** reading insert, quantity mutation, quarantine trigger, and audit/event rows commit together or not at all.
-- **Fail-closed on concurrency errors:** lock timeout / serialization failure results in no dispatch/quantity change and a clear retryable error.
-
-## 14. Priorities for a Realistic 90-Minute Implementation
-
-### Must-have (first 60 minutes)
-1. **DB schema + seed roles**: lots, readings, voids, dispatch_requests, lot_events; FK on.
-2. **Lot creation and listing/detail API + basic UI**.
-3. **Record inspection reading** with PASS/REWORK/SCRAP classification and quantity bucket updates.
-4. **Quantity conservation checks** on every mutation.
-5. **Suspicious measurement detection** (250.04-style out-of-envelope) -> hold, no auto-SCRAP.
-6. **Auto-quarantine** on two consecutive valid SCRAP readings.
-7. **Dispatch API with fail-closed checks** (role, status, quantity, quarantine).
-8. **Minimal audit trail** for readings/dispatch/quarantine.
-
-### Should-have (next 20 minutes)
-9. **Supervisor void with reason** and quantity reversal (original preserved).
-10. **Lot split/genealogy** for rework child lots + rework cycle limit (max 2).
-11. **Quarantine propagation** to existing child lots (unreleased qty only).
-12. **Role-gated UI controls** and clear error messages.
-
-### Nice-to-have (last 10 minutes / defer if needed)
-13. Idempotency key for dispatch.
-14. Manual quarantine release workflow with supervisor justification.
-15. Richer genealogy visualization and filtering.
-16. Automated tests for invariants (conservation, quarantine trigger, fail-closed dispatch).
-
-### Explicit deferrals
-- Real authentication/SSO; use role selector/dev header.
-- Multi-station concurrency beyond SQLite transaction safety.
-- Complex measurement specs per product/feature; use configured constants.
-- Full recall/physical warehouse integration.
+## 6. 90-Minute Implementation Priorities
+- **Must:** schema + seeded accounts/specs; auth/permissions; exact classification with review + terminal SCRAP; reading buckets + conservation; both quarantine triggers + affected-only propagation + packed-good preservation; 100% sort approval; Deepa-own/Vikram-any audited void; read-only fail-closed dispatch gate.
+- **Should:** core desk UI (inspection/final inspection, review/void, split/rework/pack, sort approval, genealogy); manual holds/non-quarantine `ON_HOLD` release; release recording; invariant tests.
+- **Deferred:** SSO, released-part recall, WMS/shipping, spec editor, measurement-derived final-inspection criteria. Full scope, edge cases and unresolved assumptions: `ASSUMPTIONS.md`.

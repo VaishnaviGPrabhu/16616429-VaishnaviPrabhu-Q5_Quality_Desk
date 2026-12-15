@@ -1,3 +1,4 @@
+PROMPT 1
 I am building Question 5: The Quality Inspection & Scrap Containment Desk for a backend/full-stack coding assessment.
 
 Technology stack:
@@ -57,3 +58,258 @@ Do not create, modify or generate any application code, database files, frontend
 
 After creating both documents, explain the important design decisions and list the files created.
 
+
+
+
+
+PROMPT 2
+Review and correct the existing DESIGN.md and ASSUMPTIONS.md for Question 5: Quality Inspection & Scrap Containment Desk.
+
+The original candidate brief is the source of truth. Preserve the existing good architectural decisions, but correct the following issues.
+
+1. ACTUAL PART SPECIFICATIONS
+
+Remove the invented generic 100 mm nominal measurement ranges.
+
+Implement these exact specifications from the brief:
+
+PN-20417:
+- Nominal: 25.000 mm ± 0.015
+- PASS: 24.985–25.015 mm
+- REWORK: 24.960–24.984 mm
+- SCRAP: below 24.960 mm or above 25.015 mm
+
+PN-20533:
+- Nominal: 42.000 mm ± 0.020
+- PASS: 41.980–42.020 mm
+- REWORK: 42.021–42.080 mm
+- Auto-SCRAP: below 41.980 mm
+- Do not invent a disposition for unspecified upper ranges.
+
+PN-20901:
+- PASS: 0.000–0.030 mm
+- REWORK: 0.031–0.060 mm
+- SCRAP: above 0.060 mm.
+
+Unspecified measurement regions must be flagged for review rather than assigned invented classifications.
+
+2. EXACT USER ROLES
+
+Use the users supplied in the brief:
+- Deepa: Inspector, PIN 1111
+- Sanjay: Production Lead, PIN 2222
+- Vikram: Quality Head, PIN 3333
+- Dispatch Scanner: API-key-authenticated, read-only access.
+
+Do not invent a separate Dispatcher account.
+
+Document the authorization rules for each operation. Keep the void authorization as an explicit safety assumption if the brief does not conclusively define it.
+
+3. DISPATCH API
+
+Replace POST /api/dispatch as the required dispatch gate with:
+
+GET /dispatch/check/{lot_id}
+
+Requirements:
+- Read-only endpoint.
+- Dispatch Scanner API-key authentication.
+- Fail-closed behavior.
+- Deny missing, ambiguous, held, quarantined or unverified lots.
+- Response target under 50 milliseconds.
+- Must not modify inventory, ship quantities or mutate lot records.
+
+Explain how already verified and packed good sub-lots remain distinguishable from unreleased quantities.
+
+4. LOT SPLITTING
+
+Explicitly support the sample scenario:
+- Original lot quantity: 100.
+- Rework quantity: 3.
+- Remaining good quantity: 97.
+
+Maintain parent-child genealogy and global quantity conservation.
+
+5. SUSPICIOUS READINGS
+
+Preserve the original reading, record a mandatory void reason and maintain an audit trail. Explain the authorization decision as an assumption.
+
+6. CONSERVATION AND QUARANTINE
+
+Review all existing conservation, two-consecutive-SCRAP, quarantine propagation and rework-cycle decisions. Preserve correct decisions and fix contradictions if any.
+
+IMPORTANT:
+- Modify ONLY DESIGN.md and ASSUMPTIONS.md.
+- Do not create or modify application code.
+- Do not create a database or frontend.
+- Do not change unrelated files.
+- Keep the documents concise and technically consistent.
+
+After completing the changes, summarize exactly what was corrected and identify any remaining unresolved assumptions.
+
+
+
+
+prompt 3
+Review DESIGN.md against the original Quality Inspection & Scrap Containment Desk assignment.
+
+Correct the following two important contradictions. Modify DESIGN.md only. Do not create or modify application code.
+
+**1. Preserve previously verified and packed good sub-lots**
+
+The stakeholder explicitly requires that if 40 good parts have already been verified and packed before a defect is discovered in the remaining lot, those 40 parts should be allowed to ship rather than automatically freezing the entire shipment.
+
+Currently, Section 11 propagates quarantine to GOOD_PACKED child lots. This contradicts that requirement.
+
+Change the propagation rules so that:
+- Previously verified and packed good sub-lots remain independently eligible for dispatch.
+- Quarantine applies to affected, unverified or unreleased quantities.
+- A previously packed good sub-lot must not be automatically blocked merely because its parent is quarantined.
+- The dispatch API must not reject such a child solely because an ancestor is quarantined.
+- Independent quality issues or direct quarantine on that child must still block dispatch.
+- Preserve quantity conservation and genealogy.
+
+**2. Add the required 100% containment-sort approval workflow**
+
+The current design allows automatic quarantine to be cleared by voiding a triggering SCRAP reading. This is insufficient.
+
+The assignment requires the Quality Head to sign off on a 100% containment sort before affected remaining quantities can be released.
+
+Add a workflow that:
+- Records the affected lot and the quantity subjected to the 100% containment sort.
+- Records the inspection outcome and the person performing the sort.
+- Requires Vikram (Quality Head) to approve the completed sort.
+- Records the approval, timestamp and mandatory reason in the audit trail.
+- Does not clear quarantine merely because an erroneous reading was voided.
+- Keeps affected quantities blocked until the required approval is completed.
+
+Keep voiding erroneous readings as a separate operation.
+
+Review Sections 2, 6, 9, 11 and 12 for consistency after these changes.
+
+Do not invent additional requirements. Clearly document any remaining assumptions in ASSUMPTIONS.md, but do not modify ASSUMPTIONS.md in this task.
+
+After editing, summarize the exact changes and any unresolved questions.
+
+Review and correct ASSUMPTIONS.md against the original Quality Inspection & Scrap Containment Desk assignment.
+
+Modify ONLY ASSUMPTIONS.md. Do not modify DESIGN.md or application code.
+
+Correct these issues:
+
+1. PREVIOUSLY VERIFIED AND PACKED GOOD SUB-LOTS
+
+Sections 4, 6 and 9 currently say packed good sub-lots are automatically quarantined when their parent is quarantined.
+
+This contradicts the stakeholder requirement that previously verified and packed good parts can still ship when a defect is found in the remaining quantity.
+
+Update the assumptions:
+- Previously verified and packed good sub-lots remain independently eligible for dispatch.
+- Quarantine blocks affected unverified and unreleased quantities.
+- Do not propagate a parent's quarantine to a previously verified and packed good child solely because of parent genealogy.
+- Direct quality issues or a direct quarantine on that child must still block dispatch.
+- Update the dispatch gate assumptions consistently.
+
+2. 100% CONTAINMENT-SORT WORKFLOW
+
+Sections 3, 5, 6 and 9 currently allow quarantine to be cleared by voiding a SCRAP reading or by manually releasing a propagated quarantine.
+
+Correct this:
+- Voiding an erroneous reading is not equivalent to completing a containment sort.
+- Record the quantity subjected to the 100% sort.
+- Record the sort outcome and person performing it.
+- Require Vikram (Quality Head) to approve the completed sort.
+- Keep affected quantities blocked until approval.
+- Record the approval, actor, timestamp and reason in the audit trail.
+- A void operation must not automatically substitute for this approval.
+
+3. CONSISTENCY
+
+Review all affected sections for contradictions. Keep the exact part specifications, credentials, quantity conservation, rework limits and other correct assumptions unchanged.
+
+Do not invent additional requirements. Clearly identify unresolved assumptions.
+
+After editing, summarize the exact changes made.
+
+
+PROMPT 4
+Review `DESIGN.md` and `ASSUMPTIONS.md` together against the original Quality Inspection & Scrap Containment Desk assignment.
+
+Modify only these two documentation files. Do not create or modify application code.
+
+Correct the following issues:
+
+### 1. Allow Deepa to void her own erroneous data-entry readings
+
+The stakeholder notes explicitly say Deepa should be able to void a data-entry typo such as `250.04`, with a reason.
+
+Currently, both documents restrict all void operations to Vikram. Correct this conflict.
+
+Use these rules:
+- Deepa may void her own erroneous readings with a mandatory non-empty reason.
+- Vikram (Quality Head) may also void readings with a mandatory reason.
+- Sanjay cannot void readings.
+- Every void must preserve the original reading and record the actor, reason, and timestamp.
+- Voiding must never clear an existing quarantine or replace the 100% containment-sort approval process.
+- Preserve the existing safe-reversal restriction: reject a void if the affected quantity has already been moved to another bucket or child lot and cannot safely be reversed.
+
+Update the authorization matrix, assumptions, and void-related sections consistently.
+
+### 2. Add final-inspection failure as an automatic quarantine trigger
+
+The assignment identifies two consecutive SCRAP readings OR final inspection failure as quarantine triggers.
+
+Currently, the documents describe only the two-consecutive-SCRAP trigger.
+
+Add final-inspection failure as a separate trigger:
+- Record the final-inspection failure as an auditable event.
+- Automatically quarantine the affected lot/remaining quantity.
+- Apply the appropriate affected-quantity propagation rules.
+- Require the existing 100% containment-sort workflow and Vikram's approval before affected quantities can be released.
+- Do not change the rule that previously verified and packed good sub-lots remain independently eligible unless they have their own quality issue.
+
+Do not invent additional measurement bands or final-inspection criteria that are not in the brief. Clearly document any necessary assumption.
+
+### 3. Enforce terminal SCRAP after the maximum two rework cycles
+
+The assignment says a part may never exceed two rework cycles and a third failure forces terminal SCRAP.
+
+Make the workflow explicit:
+- A first REWORK disposition can create a cycle-1 rework child.
+- A subsequent REWORK disposition after cycle 1 can create a cycle-2 rework child.
+- If material fails again after cycle 2, it must be classified as terminal SCRAP.
+- The system must not create a cycle-3 rework child.
+- Do not leave a third failure as optional or dependent on a later administrative decision.
+
+Update the rework sections, quantity-conservation table, permissions, assumptions, and implementation priorities consistently.
+
+### 4. Consistency check
+
+After making the changes:
+- Check both documents for contradictory permissions or workflows.
+- Preserve the exact part specifications and quantity-conservation rules.
+- Preserve the packed-good sub-lot exception.
+- Preserve the separate 100% containment-sort approval workflow.
+- Do not invent new requirements.
+- Keep the documentation practical for a 90-minute assessment rather than adding unnecessary complexity.
+
+At the end, summarize the exact changes and list any unresolved assumptions.
+
+Do not modify any other files.
+
+
+prompt5
+Review `DESIGN.md` against the original assessment requirement that it must be 1–2 pages.
+
+Make `DESIGN.md` concise enough to fit within 1–2 pages while preserving all essential architectural and business-rule decisions.
+
+Instructions:
+1. Keep the architecture, technology stack, main entities, core workflows, quantity-conservation rule, rework limit, quarantine triggers, containment-sort approval, packed-good sub-lot exception, and dispatch fail-closed behavior.
+2. Remove repetition and lengthy explanations.
+3. Move detailed assumptions, edge cases, unresolved questions, and extended explanations into `ASSUMPTIONS.md` where appropriate.
+4. Do not weaken or change any business rules.
+5. Do not invent requirements.
+6. Do not modify application code or any files other than `DESIGN.md` and `ASSUMPTIONS.md`.
+7. At the end, report the approximate page count and summarize what was shortened or moved.
+
+Do not start building the application yet.
