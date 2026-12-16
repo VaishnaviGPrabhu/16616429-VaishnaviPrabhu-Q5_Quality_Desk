@@ -18,6 +18,7 @@ PERMISSION_ROLES: dict[str, frozenset[str]] = {
     "approve_containment_sort": frozenset({"QUALITY_HEAD"}),
     "void_reading": frozenset({"INSPECTOR", "QUALITY_HEAD"}),
     "record_external_release": frozenset({"PRODUCTION_LEAD"}),
+    "manage_api_clients": frozenset({"QUALITY_HEAD"}),
     # Dispatch check is reserved for the read-only API-key scanner client.
     "dispatch_check": frozenset(),
 }

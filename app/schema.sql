@@ -12,9 +12,21 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS api_clients (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
-    key_hash TEXT NOT NULL,
-    scope TEXT NOT NULL CHECK (scope = 'dispatch:check'),
+    key_hash TEXT NOT NULL UNIQUE,
+    scope TEXT NOT NULL CHECK (length(trim(scope)) > 0),
     active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    created_by_user_id INTEGER REFERENCES users(id),
+    revoked_by_user_id INTEGER REFERENCES users(id),
+    revoked_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS api_client_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    api_client_id INTEGER NOT NULL REFERENCES api_clients(id),
+    event_type TEXT NOT NULL CHECK (event_type IN ('PROVISIONED', 'REVOKED')),
+    actor_user_id INTEGER REFERENCES users(id),
+    details_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
@@ -142,7 +154,7 @@ CREATE TABLE IF NOT EXISTS containment_sorts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     lot_id INTEGER NOT NULL REFERENCES lots(id),
     quarantine_event_id INTEGER NOT NULL REFERENCES lot_events(id),
-    affected_qty INTEGER NOT NULL CHECK (affected_qty > 0),
+    affected_qty INTEGER NOT NULL CHECK (affected_qty >= 0),
     inspected_qty INTEGER NOT NULL DEFAULT 0
         CHECK (inspected_qty >= 0 AND inspected_qty <= affected_qty),
     outcome TEXT,
@@ -187,3 +199,5 @@ CREATE INDEX IF NOT EXISTS idx_containment_sorts_lot_created
     ON containment_sorts(lot_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_lot_events_lot_created
     ON lot_events(lot_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_api_client_events_client_created
+    ON api_client_events(api_client_id, created_at);
